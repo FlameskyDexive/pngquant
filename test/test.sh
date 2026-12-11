@@ -9,7 +9,7 @@ BIN=$2
 TESTBIN=$3
 PATH=.:$PATH # Required, since BIN may be just 'pngquant'
 
-$BIN --version 2>&1 | fgrep 2.
+$BIN --version 2>&1 | grep -E '[0-9]+\.[0-9]+'
 $BIN --help | fgrep -q "usage:"
 
 $BIN 2>/dev/null && { echo "should fail without args"; exit 1; } || true

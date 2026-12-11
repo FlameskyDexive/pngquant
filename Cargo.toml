@@ -1,19 +1,19 @@
 [package]
 name = "pngquant"
-version = "3.0.4"
+version = "3.1.0"
 authors = ["Kornel Lesiński <kornel@pngquant.org>"]
-description = "Convert 24/32-bit PNG images to efficient 8-bit format with alpha channel"
+description = "Lossy and lossless compressor for PNG, JPEG, TGA, TIFF, and WebP"
 build = "rust/build.rs"
 categories = ["multimedia::images"]
 homepage = "https://pngquant.org"
 documentation = "https://github.com/kornelski/pngquant#readme"
-include = ["/rwpng*.[ch]", "/pngquant.c","/pngquant_opts.[ch]", "/rust/*.rs", "/COPYRIGHT", "/Cargo.toml", "/README.md", "/pngquant.1"]
+include = ["/rwpng*.[ch]", "/pngquant.c","/pngquant_opts.[ch]", "/rust/**/*.rs", "/COPYRIGHT", "/Cargo.toml", "/README.md", "/pngquant.1"]
 keywords = ["quantization", "palette", "image", "pngquant", "compression"]
 license = "GPL-3.0-or-later"
 readme = "README.md"
 repository = "https://github.com/kornelski/pngquant.git"
 edition = "2021"
-rust-version = "1.67"
+rust-version = "1.71"
 
 [[bin]]
 name = "pngquant"
@@ -25,8 +25,19 @@ dunce = "1.0.4"
 
 [dependencies]
 getopts = "0.2.21"
+flate2 = "1.0"
+image = { version = "0.25.6", default-features = false, features = ["png", "jpeg", "tiff", "tga", "webp"] }
+imagequant = { version = "4.5.0", path = "lib", default-features = false, features = ["std"] }
 libc = "0.2.112"
 libpng-sys = "1.1.9"
+mozjpeg = { version = "0.10.13", default-features = false }
+mozjpeg-sys = { version = "2.2.3", default-features = false, features = ["unwinding"] }
+oxipng = { version = "10.2.1", default-features = false, features = ["zopfli"] }
+png = "0.17.16"
+rayon = "1.10"
+tiff = "0.9.1"
+webp = "0.3.0"
+zstd = "0.13"
 wild = "2.2.0"
 imagequant-sys = { version = "4.1.0", path = "lib/imagequant-sys", default-features = false }
 
@@ -47,7 +58,7 @@ lcms2-static = ["lcms2", "lcms2-sys?/static"]
 png-static = ["libpng-sys/static"]
 z-static = ["libpng-sys/static-libz"]
 static = ["lcms2-static", "png-static"]
-threads = ["imagequant-sys/threads"]
+threads = ["imagequant-sys/threads", "imagequant/threads"]
 
 [profile.release]
 opt-level = 3

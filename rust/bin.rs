@@ -21,7 +21,9 @@ use std::ptr;
 use std::io;
 use std::ffi::{CString, CStr};
 
+mod codec;
 mod ffi;
+mod pipeline;
 use crate::ffi::*;
 use crate::ffi::pngquant_error::*;
 
@@ -48,6 +50,35 @@ fn print_usage(fd: &mut dyn io::Write) {
  *
  * where N,M are numbers between 0 (lousy) and 100 (perfect)
  */
+fn rewrite_obsolete_options(args: &mut [String]) {
+    const REPLACEMENTS: &[(&str, &str)] = &[
+        ("-fs", "--floyd=1"),
+        ("-nofs", "--ordered"),
+        ("-floyd", "--floyd=1"),
+        ("-nofloyd", "--ordered"),
+        ("-ordered", "--ordered"),
+        ("-force", "--force"),
+        ("-noforce", "--no-force"),
+        ("-verbose", "--verbose"),
+        ("-quiet", "--quiet"),
+        ("-noverbose", "--quiet"),
+        ("-noquiet", "--verbose"),
+        ("-help", "--help"),
+        ("-version", "--version"),
+        ("-ext", "--ext"),
+        ("-speed", "--speed"),
+    ];
+    for arg in args.iter_mut() {
+        if arg.starts_with("--") {
+            break;
+        }
+        if let Some((_, replacement)) = REPLACEMENTS.iter().find(|(old, _)| old == arg) {
+            eprintln!("  warning: option '{arg}' has been replaced with '{replacement}'.");
+            *arg = (*replacement).to_owned();
+        }
+    }
+}
+
 fn parse_quality(quality: &str) -> Option<(u8, u8)> {
     let mut parts = quality.splitn(2, '-');
     let left = parts.next().unwrap();
@@ -105,8 +136,13 @@ fn run() -> ffi::pngquant_error {
     opts.optopt("", "posterize", "0", "");
     opts.optopt("", "map", "png", "");
     opts.optopt("", "colors", "0", "");
+    opts.optopt("", "format", "auto", "");
+    opts.optflag("", "lossless", "");
+    opts.optopt("", "effort", "1-6|max", "");
+    opts.optopt("", "tiff-compression", "deflate", "");
 
-    let args: Vec<_> = wild::args().skip(1).collect();
+    let mut args: Vec<_> = wild::args().skip(1).collect();
+    rewrite_obsolete_options(&mut args);
     let has_some_explicit_args = !args.is_empty();
     let mut m = match opts.parse(args) {
         Ok(m) => m,
@@ -121,8 +157,15 @@ fn run() -> ffi::pngquant_error {
     let floyd = m.opt_str("floyd").and_then(|p| p.parse().ok()).unwrap_or(1.);
 
     let quality = m.opt_str("quality");
-    let extension = m.opt_str("ext").and_then(|s| CString::new(s).ok());
-    let map_file = m.opt_str("map").and_then(|s| CString::new(s).ok());
+    let extension_string = m.opt_str("ext");
+    let extension = extension_string.as_deref().and_then(|s| CString::new(s).ok());
+    let map_string = m.opt_str("map");
+    let map_file = map_string.as_deref().and_then(|s| CString::new(s).ok());
+    let speed_string = m.opt_str("speed");
+    let format_string = m.opt_str("format");
+    let lossless = m.opt_present("lossless");
+    let effort_string = m.opt_str("effort");
+    let tiff_string = m.opt_str("tiff-compression");
 
     let colors = if let Some(c) = m.opt_str("colors").as_ref().or(m.free.first()).and_then(|s| s.parse().ok()) {
         if !m.opt_present("colors") {
@@ -135,17 +178,26 @@ fn run() -> ffi::pngquant_error {
     } else {0};
     let using_stdin = m.free.len() == 1 && Some("-") == m.free.get(0).map(|s| s.as_str());
     let mut using_stdout = using_stdin;
+    let mut output_string = None;
     let output_file_path = m.opt_str("o").and_then(|s| {
         if s == "-" {
             using_stdout = true;
             None
         } else {
             using_stdout = false;
+            output_string = Some(s.clone());
             CString::new(s).ok()
         }
     });
 
-    let files: Vec<_> = m.free.drain(..).filter_map(|s| CString::new(s).ok()).collect();
+    let mut file_strings = Vec::new();
+    let mut files = Vec::new();
+    for path in m.free.drain(..) {
+        if let Ok(c_path) = CString::new(path.as_str()) {
+            file_strings.push(path);
+            files.push(c_path);
+        }
+    }
     let file_ptrs: Vec<_> = files.iter().map(|s| s.as_ptr()).collect();
 
     let mut options = pngquant_options {
@@ -211,7 +263,7 @@ fn run() -> ffi::pngquant_error {
         liq_set_last_index_transparent(liq, i32::from(true));
     }
 
-    if let Some(speed) = m.opt_str("speed") {
+    if let Some(speed) = speed_string.as_ref() {
         let set_ok = speed.parse().ok()
             .filter(|&s: &u8| (1..=11).contains(&s))
             .map_or(false, |mut speed| {
@@ -282,6 +334,82 @@ fn run() -> ffi::pngquant_error {
         return MISSING_ARGUMENT;
     }
 
-    
+    let format = if let Some(text) = format_string.as_deref() {
+        match codec::ImageFormat::parse_setting(text) {
+            Ok(format) => format,
+            Err(()) => {
+                eprintln!("Format must be auto, png, jpg, tga, tif, or webp.");
+                return INVALID_ARGUMENT;
+            }
+        }
+    } else {
+        None
+    };
+    let effort = if let Some(text) = effort_string.as_deref() {
+        match codec::parse_effort(text) {
+            Some(level) => Some(level),
+            None => {
+                eprintln!("Effort must be 1-6 or max.");
+                return INVALID_ARGUMENT;
+            }
+        }
+    } else {
+        None
+    };
+    let tiff_compression = if let Some(text) = tiff_string.as_deref() {
+        match codec::TiffMethod::parse(text) {
+            Some(method) => Some(method),
+            None => {
+                eprintln!("TIFF compression must be deflate, zstd, lzw, packbits, or jpeg.");
+                return INVALID_ARGUMENT;
+            }
+        }
+    } else {
+        None
+    };
+    let (min_quality, max_quality) = quality
+        .as_deref()
+        .and_then(parse_quality)
+        .unwrap_or((0, 100));
+
+    if pipeline::needs_rust_pipeline(
+        format_string.is_some(),
+        lossless,
+        effort.is_some(),
+        tiff_compression.is_some(),
+        &file_strings,
+        using_stdin,
+    ) {
+        let speed = speed_string
+            .as_deref()
+            .and_then(|text| text.parse::<u8>().ok())
+            .unwrap_or(4)
+            .clamp(1, 10);
+        return pipeline::execute(&pipeline::RunOptions {
+            files: file_strings,
+            using_stdin,
+            using_stdout,
+            output_file: output_string,
+            extension: extension_string,
+            format,
+            lossless,
+            effort,
+            tiff_compression,
+            min_quality,
+            max_quality,
+            quality_set: quality.is_some(),
+            colors,
+            speed,
+            posterize: posterize as u8,
+            floyd: options.floyd,
+            force: options.force,
+            skip_if_larger: options.skip_if_larger,
+            strip: options.strip,
+            last_index_transparent: m.opt_present("transbug"),
+            verbose: options.verbose,
+            map_file: map_string,
+        });
+    }
+
     unsafe {pngquant_main_internal(&mut options, liq)}
 }

@@ -8,7 +8,7 @@
 */
 
 char *PNGQUANT_USAGE = "\
-usage:  pngquant [options] [ncolors] -- pngfile [pngfile ...]\n\
+usage:  pngquant [options] [ncolors] -- image [image ...]\n\
         pngquant [options] [ncolors] - >stdout <stdin\n\n\
 options:\n\
   --force           overwrite existing output files (synonym: -f)\n\
@@ -21,8 +21,14 @@ options:\n\
   --posterize N     output lower-precision color (e.g. for ARGB4444 output)\n\
   --strip           remove optional metadata (default on Mac)\n\
   --verbose         print status messages (synonym: -v)\n\
+  --format FORMAT   auto, png, jpg, tga, tif, or webp (default: auto)\n\
+  --lossless        lossless recompression (JPEG keeps DCT coefficients)\n\
+  --effort N        compression effort 1-6 or max (default follows --speed)\n\
+  --tiff-compression METHOD\n\
+                    deflate, zstd, lzw, packbits, or jpeg\n\
 \n\
-Quantizes one or more 32-bit RGBA PNGs to 8-bit (or smaller) RGBA-palette.\n\
+Quantizes PNG and recompresses JPEG, TGA, TIFF, and WebP.\n\
+PNG input without --format/--lossless/--effort still uses the classic palette quantizer.\n\
 The output filename is the same as the input name except that\n\
 it ends in \"-fs8.png\", \"-or8.png\" or your custom extension (unless the\n\
 input is stdin, in which case the quantized image will go to stdout).\n\
